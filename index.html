@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flooding and Reservations</title>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/@maplibre/maplibre-gl-compare@0.5.0/dist/maplibre-gl-compare.js"></script>
+<link href="https://unpkg.com/@maplibre/maplibre-gl-compare@0.5.0/dist/maplibre-gl-compare.css" rel="stylesheet">
+<script src="https://unpkg.com/pmtiles@3.0.6/dist/pmtiles.js"></script>
+<style>
+@import url(https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@300;400&display=swap);
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'DM Sans',sans-serif;background:#f6f3ed;color:#1f1d19;overflow:hidden}
+#comparison{position:absolute;top:0;left:0;right:0;bottom:0}
+.map{position:absolute;top:0;bottom:0;width:100%}
+/* title */
+.title-block{position:absolute;top:18px;left:18px;z-index:9;max-width:340px;pointer-events:none}
+.title-block h1{font-size:23px;font-weight:700;letter-spacing:-.4px;line-height:1.15;text-shadow:0 2px 12px rgba(255,255,255,.9)}
+.title-block .subtitle{font-size:13.5px;color:#5f5a50;margin-top:5px;line-height:1.4;text-shadow:0 1px 6px rgba(255,255,255,.85)}
+.title-block .badge{display:inline-block;margin-top:9px;padding:3px 10px;font-size:10px;font-weight:500;letter-spacing:1.2px;text-transform:uppercase;color:#fff;background:#b34b1f;border-radius:3px;pointer-events:auto}
+.title-block .badge a{color:inherit;text-decoration:none}
+/* panel */
+.panel{position:absolute;top:18px;right:18px;z-index:10;width:222px;max-height:calc(100vh - 36px);overflow-y:auto;background:rgba(255,255,255,.88);backdrop-filter:blur(16px);border:1px solid rgba(35,31,25,.1);border-radius:12px;padding:16px;box-shadow:0 12px 34px rgba(52,45,35,.18)}
+.panel-title{font-size:10.5px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:#746d61;margin-bottom:10px}
+.region-buttons{display:flex;flex-wrap:wrap;gap:6px}
+.region-btn{padding:5px 10px;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:500;color:#5f5a50;background:rgba(255,255,255,.72);border:1px solid rgba(35,31,25,.12);border-radius:6px;cursor:pointer;transition:all .2s}
+.region-btn:hover{background:#fff;color:#1f1d19;border-color:rgba(179,75,31,.45)}
+.region-btn.feature{border-color:rgba(156,66,33,.5);color:#9c4221}
+.region-btn.active{background:#9c4221;color:#fff;border-color:#9c4221}
+.region-btn.on{background:#2a5d52;color:#fff;border-color:#2a5d52}
+.divider{height:1px;background:rgba(35,31,25,.1);margin:13px 0}
+/* legends */
+.legend{position:absolute;bottom:26px;z-index:10;background:rgba(255,255,255,.9);backdrop-filter:blur(12px);border:1px solid rgba(35,31,25,.1);border-radius:10px;padding:11px 15px;font-size:11px;color:#5f5a50;box-shadow:0 10px 28px rgba(52,45,35,.16)}
+#legendFlood{left:18px}
+#legendSocial{right:18px}
+.legend .lt{font-size:12px;font-weight:600;color:#2a2721;margin-bottom:8px}
+.legend .row{display:flex;align-items:center;gap:8px;margin-top:5px}
+.legend .sw{width:15px;height:15px;border-radius:3px;flex:none}
+.legend .swl{width:15px;height:3px;border-radius:2px;flex:none}
+.legend .bar{height:10px;width:180px;border-radius:5px;background:linear-gradient(to right,#fff7ec,#fee8c8,#fdbb84,#fc8d59,#e34a33,#b30000)}
+.legend .scale{display:flex;justify-content:space-between;font-family:'DM Mono',monospace;font-size:11px;margin-top:4px}
+.legend .note{font-size:9.5px;color:#8b8375;margin-top:7px;line-height:1.35}
+/* tooltip */
+.tip{position:absolute;z-index:20;pointer-events:none;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);border:1px solid rgba(35,31,25,.12);border-radius:8px;padding:9px 13px;font-size:12px;color:#2a2721;box-shadow:0 8px 24px rgba(52,45,35,.18);transform:translate(-50%,-100%);margin-top:-12px;opacity:0;transition:opacity .12s;max-width:250px}
+.tip.on{opacity:1}
+.tip .big{font-family:'DM Mono',monospace;font-size:20px;color:#9c4221;line-height:1.05}
+.tip .lbl{font-size:10px;color:#746d61;margin-top:1px}
+.tip .sub{font-size:11px;color:#5f5a50;margin-top:5px;line-height:1.35}
+.attribution{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);z-index:5;font-size:9.5px;color:#746d61;background:rgba(255,255,255,.76);padding:3px 9px;border-radius:4px;border:1px solid rgba(35,31,25,.08);text-align:center;max-width:92vw}
+.load-error{position:absolute;left:18px;bottom:80px;z-index:30;max-width:430px;display:none;background:rgba(255,255,255,.95);border:1px solid rgba(179,75,31,.4);border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.45;box-shadow:0 10px 28px rgba(52,45,35,.18)}
+.load-error strong{color:#b34b1f}
+.maplibregl-ctrl-attrib,.maplibregl-ctrl-logo{display:none!important}
+@media(max-width:760px){.panel{width:150px;padding:11px}.title-block{max-width:54vw;top:58px}.title-block h1{font-size:17px}.legend .bar{width:110px}#legendFlood{font-size:10px}}
+</style>
+</head>
+<body>
+<div id="comparison">
+  <div id="before" class="map"></div>
+  <div id="after" class="map"></div>
+</div>
+
+<div class="title-block">
+  <h1><span style="background:rgba(255,255,255,.85);padding:2px 8px;border-radius:4px;box-shadow:0 2px 14px rgba(0,0,0,.12)">Flooding and Reservations</span></h1>
+  <div class="badge"><a href="https://citywork.io" target="_blank"></a></div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">First Nations Reserves And Flooding</div>
+  <div class="region-buttons" id="featureButtons"></div>
+  <div class="divider"></div>
+  <div class="panel-title">This will eventualy be a fly to city</div>
+  <div class="region-buttons" id="cityButtons"></div>
+  <div class="divider"></div>
+  <div class="panel-title">Overlays</div>
+  <div class="region-buttons">
+    <button id="coastalToggle" class="region-btn on">Coastal flooding</button>
+    <button id="reserveToggle" class="region-btn on">Reserve shading</button>
+  </div>
+</div>
+
+<div id="legendFlood" class="legend">
+  <div class="lt">100-yr flood</div>
+  <div class="row"><span class="sw" style="background:#9ecae1"></span> under 1 m</div>
+  <div class="row"><span class="sw" style="background:#6baed6"></span> 1 – 3 m</div>
+  <div class="row"><span class="sw" style="background:#3182bd"></span> 3 – 10 m</div>
+  <div class="row"><span class="sw" style="background:#08519c"></span> over 10 m</div>
+  <div class="row"><span class="swl" style="background:#7a3b1e"></span> First Nations reserve</div>
+  <div class="note">JRC River | 90 m </br> WRI Aqueduct Coastal | Coastal 1 km</div>
+</div>
+
+<div id="legendSocial" class="legend">
+  <div class="lt">Low Income</div>
+  <div class="bar"></div>
+  <div class="scale"><span>2%</span><span>30%+</span></div>
+  <div class="row" id="legendReserveRow"><span class="sw" style="background:#3182bd"></span></div>
+  <div class="note">Census 2021 D.A's</div>
+</div>
+
+<div class="tip" id="tipLeft"><div class="big" id="tlBig">—</div><div class="lbl" id="tlLbl"></div><div class="sub" id="tlSub"></div></div>
+<div class="tip" id="tipRight"><div class="big" id="trBig">—</div><div class="lbl" id="trLbl"></div><div class="sub" id="trSub"></div></div>
+
+<div class="attribution">StatCan | JRC | WRI Aquedcut 
+</div>
+<div class="load-error" id="loadError"></div>
+
+<script>
+const FLOOD_TILES    = "pmtiles://./data/tiles/flood.pmtiles";
+const RESERVES_TILES = "pmtiles://./data/tiles/reserves.pmtiles";
+const CENSUS_TILES   = "pmtiles://./data/tiles/census_da.pmtiles";
+const STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+
+// Flood depth classes (shared by riverine + coastal layers)
+const FLOOD_COLOR = ["match",["get","cls"],1,"#9ecae1",2,"#6baed6",3,"#3182bd",4,"#08519c","#9ecae1"];
+// Reserve fill on the right: % of land in the 100-yr flood zone (blue = flood hue)
+const EXPOSURE_COLOR = ["interpolate",["linear"],["coalesce",["get","pct_flood"],0],
+  0,"#e6e0d4", 2,"#c4d8e8", 10,"#9ecae1", 25,"#6baed6", 50,"#3182bd", 80,"#08519c"];
+// DA choropleth: LIM-AT %
+const LIMAT_COLOR = ["case",["==",["get","has_data"],true],
+  ["interpolate",["linear"],["coalesce",["get","limat"],0],
+    2,"#fff7ec", 6,"#fee8c8", 10,"#fdbb84", 15,"#fc8d59", 22,"#e34a33", 30,"#b30000"],
+  "#ffffff"];
+
+
+let coastalOn = true;
+let reserveShadeOn = true;
+
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocol.tile);
+function showLoadError(msg){const e=document.getElementById("loadError");e.innerHTML=`<strong>Tiles did not load.</strong><br>${msg}`;e.style.display="block";}
+
+const opts = {style:STYLE, center:[-96,55.3], zoom:3.3, minZoom:2.6, maxZoom:13, attributionControl:false};
+const beforeMap = new maplibregl.Map({container:"before", ...opts});
+const afterMap  = new maplibregl.Map({container:"after",  ...opts});
+new maplibregl.Compare(beforeMap, afterMap, "#comparison", {});
+
+const tileErr = e => {
+  const m = String((e.error && e.error.message) || "");
+  if(/flood|reserves|census_da/.test(m))
+    showLoadError(`Could not load <code>${m.match(/[a-z_]+\.pmtiles/)||"tiles"}</code>. Serve this folder over HTTP with Range support — e.g. <code>npx serve</code>. (<code>python3 -m http.server</code> does <em>not</em> support Range requests; <code>file://</code> won't work either.)`);
+};
+beforeMap.on("error", tileErr); afterMap.on("error", tileErr);
+
+const pct = v => Number.isFinite(+v) ? (+v)<1&&(+v)>0 ? (+v).toFixed(1) : Math.round(+v) : "—";
+
+function reserveTip(p, tipEls){
+  tipEls.big.textContent = pct(p.pct_flood) + "%";
+  tipEls.lbl.textContent = "of reserve land in 100-yr flood zone";
+  let bits = [];
+  if(+p.pct_riv > 0) bits.push(`riverine ${pct(p.pct_riv)}%`);
+  if(+p.pct_cst > 0) bits.push(`coastal ${pct(p.pct_cst)}%`);
+  const split = bits.length ? ` — ${bits.join(" · ")}` : "";
+  tipEls.sub.textContent = `${p.name||"?"}${p.prov?" · "+p.prov:""} (${(+p.area_km2||0).toLocaleString()} km²)${split}`;
+}
+
+
+beforeMap.on("load", () => {
+  beforeMap.addSource("flood", {type:"vector", url:FLOOD_TILES});
+  beforeMap.addSource("reservesL", {type:"vector", url:RESERVES_TILES});
+
+  for(const sl of ["riverine","coastal"])
+    beforeMap.addLayer({id:`flood-${sl}`, type:"fill", source:"flood", "source-layer":sl,
+      paint:{"fill-color":FLOOD_COLOR, "fill-opacity":["interpolate",["linear"],["zoom"],4,.85,9,.72,13,.6], "fill-antialias":false}});
+
+  beforeMap.addLayer({id:"resL-fill", type:"fill", source:"reservesL", "source-layer":"reserves",
+    paint:{"fill-color":"#9c4221","fill-opacity":.06}});
+  beforeMap.addLayer({id:"resL-line", type:"line", source:"reservesL", "source-layer":"reserves",
+    paint:{"line-color":"#7a3b1e","line-width":["interpolate",["linear"],["zoom"],4,.5,9,1.1,13,1.8],"line-opacity":.85}});
+  beforeMap.addLayer({id:"resL-hover", type:"line", source:"reservesL", "source-layer":"reserves",
+    paint:{"line-color":"#1f1d19","line-width":2.2,"line-opacity":.95}, filter:["==",["get","name"],""]});
+
+  const tip=document.getElementById("tipLeft");
+  const els={big:tlBig,lbl:tlLbl,sub:tlSub};
+  beforeMap.on("mousemove","resL-fill",e=>{
+    if(!e.features.length) return;
+    const p=e.features[0].properties;
+    beforeMap.setFilter("resL-hover",["==",["get","name"],p.name||""]);
+    reserveTip(p, els);
+    tip.style.left=e.point.x+"px"; tip.style.top=e.point.y+"px"; tip.classList.add("on");
+    beforeMap.getCanvas().style.cursor="pointer";
+  });
+  beforeMap.on("mouseleave","resL-fill",()=>{tip.classList.remove("on");beforeMap.setFilter("resL-hover",["==",["get","name"],""]);beforeMap.getCanvas().style.cursor="";});
+  applyCoastal();
+});
+
+afterMap.on("load", () => {
+  afterMap.addSource("census", {type:"vector", url:CENSUS_TILES});
+  afterMap.addSource("reservesR", {type:"vector", url:RESERVES_TILES});
+
+  afterMap.addLayer({id:"da-fill", type:"fill", source:"census", "source-layer":"census_da",
+    paint:{"fill-color":LIMAT_COLOR, "fill-opacity":["interpolate",["linear"],["zoom"],4,.9,9,.8,13,.75], "fill-antialias":false}});
+  afterMap.addLayer({id:"resR-fill", type:"fill", source:"reservesR", "source-layer":"reserves",
+    paint:{"fill-color":EXPOSURE_COLOR,"fill-opacity":.88}});
+  afterMap.addLayer({id:"resR-line", type:"line", source:"reservesR", "source-layer":"reserves",
+    paint:{"line-color":"#2a2721","line-width":["interpolate",["linear"],["zoom"],4,.4,9,.9,13,1.5],"line-opacity":.7}});
+  afterMap.addLayer({id:"resR-hover", type:"line", source:"reservesR", "source-layer":"reserves",
+    paint:{"line-color":"#1f1d19","line-width":2.2,"line-opacity":.95}, filter:["==",["get","name"],""]});
+
+  const tip=document.getElementById("tipRight");
+  const els={big:trBig,lbl:trLbl,sub:trSub};
+  afterMap.on("mousemove",e=>{
+    const fs=afterMap.queryRenderedFeatures(e.point,{layers:["resR-fill","da-fill"].filter(l=>afterMap.getLayer(l))});
+    if(!fs.length){tip.classList.remove("on");afterMap.setFilter("resR-hover",["==",["get","name"],""]);afterMap.getCanvas().style.cursor="";return;}
+    const res=fs.find(f=>f.layer.id==="resR-fill");
+    if(res && reserveShadeOn){
+      afterMap.setFilter("resR-hover",["==",["get","name"],res.properties.name||""]);
+      reserveTip(res.properties, els);
+    } else {
+      afterMap.setFilter("resR-hover",["==",["get","name"],""]);
+      const p=fs.find(f=>f.layer.id==="da-fill");
+      if(!p){tip.classList.remove("on");return;}
+      const q=p.properties;
+      if(q.has_data!==true && q.has_data!=="true"){
+        els.big.textContent="—"; els.lbl.textContent="no census data";
+        els.sub.textContent="Suppressed or incompletely enumerated (common on reserves).";
+      } else {
+        els.big.textContent=pct(q.limat)+"%";
+        els.lbl.textContent="low-income prevalence (LIM-AT, 2021)";
+        els.sub.textContent=+q.limat>=20?"Well above the national rate (~11%).":(+q.limat<=6?"Below the national rate (~11%).":"");
+      }
+    }
+    tip.style.left=e.point.x+"px"; tip.style.top=e.point.y+"px"; tip.classList.add("on");
+    afterMap.getCanvas().style.cursor="pointer";
+  });
+  afterMap.getCanvas().addEventListener("mouseleave",()=>{tip.classList.remove("on");});
+  applyReserveShade();
+});
+
+// fly-to buttons drive both maps (Compare syncs them)
+function makeButtons(containerId, items, cls){
+  const box=document.getElementById(containerId);
+  items.forEach(it=>{
+    const b=document.createElement("button");
+    b.className="region-btn"+(cls?" "+cls:"");
+    b.textContent=it.name;
+    b.title=it.pct_flood!=null?`${Math.round(it.pct_flood)}% in flood zone`:"";
+    b.addEventListener("click",()=>beforeMap.flyTo({center:it.center,zoom:it.zoom||10.5,duration:1600}));
+    box.appendChild(b);
+  });
+}
+makeButtons("cityButtons", CITIES);
+fetch("./data/tiles/featured.json").then(r=>r.json()).then(f=>{
+  const short=s=>s.length>26?s.slice(0,24).replace(/[ ,.]+$/,"")+"…":s;
+  makeButtons("featureButtons", f.slice(0,8).map(x=>({...x, name:short(x.name), zoom:Math.min(x.zoom||11,11)})), "feature");
+}).catch(()=>{document.getElementById("featureButtons").innerHTML='<span style="font-size:11px;color:#8b8375">featured.json not built yet</span>';});
+
+function applyCoastal(){
+  if(beforeMap.getLayer("flood-coastal"))
+    beforeMap.setLayoutProperty("flood-coastal","visibility",coastalOn?"visible":"none");
+  document.getElementById("coastalToggle").classList.toggle("on",coastalOn);
+}
+function applyReserveShade(){
+  if(afterMap.getLayer("resR-fill"))
+    afterMap.setLayoutProperty("resR-fill","visibility",reserveShadeOn?"visible":"none");
+  document.getElementById("legendReserveRow").style.display=reserveShadeOn?"flex":"none";
+  document.getElementById("reserveToggle").classList.toggle("on",reserveShadeOn);
+}
+document.getElementById("coastalToggle").addEventListener("click",()=>{coastalOn=!coastalOn;applyCoastal();});
+document.getElementById("reserveToggle").addEventListener("click",()=>{reserveShadeOn=!reserveShadeOn;applyReserveShade();});
+</script>
+</body>
+</html>
